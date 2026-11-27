@@ -10,6 +10,7 @@ use crate::{
 pub enum Toolbar {
     Open,
     Refresh,
+    Settings,
     Create(String),
     Delete(String),
     Git(Action),
@@ -36,6 +37,9 @@ pub fn show(
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("⚙").on_hover_text("Settings").clicked() {
+                command = Some(Toolbar::Settings);
+            }
             ui.add_enabled_ui(enabled, |ui| {
                 if ui.button("Open repository…").clicked() {
                     command = Some(Toolbar::Open);

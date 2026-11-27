@@ -78,6 +78,23 @@ impl GitOps {
         self.run(["lfs", "pull"]).await
     }
 
+    pub async fn commits_touching(&self, path: &str) -> Result<Vec<String>, Error> {
+        let output = self
+            .run([
+                "--literal-pathspecs",
+                "log",
+                "--all",
+                "--format=%H",
+                "--",
+                path,
+            ])
+            .await?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+
     pub async fn stage(&self, path: &Path) -> Result<Output, Error> {
         self.run([
             OsStr::new("--literal-pathspecs"),

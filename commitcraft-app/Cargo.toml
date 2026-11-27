@@ -13,6 +13,7 @@ egui.workspace = true
 tokio.workspace = true
 time = { version = "0.3", features = ["formatting", "macros"] }
 tempfile = { workspace = true, optional = true }
+rfd = "0.15"
 
 [features]
 default = []

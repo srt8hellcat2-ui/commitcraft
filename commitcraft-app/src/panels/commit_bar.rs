@@ -5,6 +5,8 @@ use crate::{
     theme,
 };
 
+pub const MESSAGE_ID: &str = "commit-message";
+
 pub fn show(ui: &mut Ui, repo: &Snapshot, message: &mut String, enabled: bool) -> Option<Action> {
     let mut action = None;
     ui.horizontal_centered(|ui| {
@@ -14,6 +16,7 @@ pub fn show(ui: &mut Ui, repo: &Snapshot, message: &mut String, enabled: bool) -
         ui.add_enabled(
             enabled,
             TextEdit::multiline(message)
+                .id(egui::Id::new(MESSAGE_ID))
                 .desired_rows(2)
                 .desired_width((ui.available_width() - 260.0).max(90.0))
                 .hint_text("Write a commit message"),

@@ -50,17 +50,16 @@ pub fn generate_from_bytes(path: &Path, bytes: &[u8], max_dim: u32) -> Option<Im
     Some(image)
 }
 
+pub fn data_dir() -> Option<PathBuf> {
+    Some(BaseDirs::new()?.data_local_dir().join("commitcraft"))
+}
+
 pub(crate) fn cache_path(kind: &str, size: u32, bytes: &[u8]) -> Option<PathBuf> {
-    let base = BaseDirs::new()?;
+    let base = data_dir()?;
     let mut key = Sha256::new();
     key.update(format!("{kind}:{size}:"));
     key.update(bytes);
-    Some(
-        base.data_local_dir()
-            .join("commitcraft")
-            .join("cache")
-            .join(format!("{:x}.png", key.finalize())),
-    )
+    Some(base.join("cache").join(format!("{:x}.png", key.finalize())))
 }
 
 pub(crate) fn save_cached(path: Option<&Path>, image: &Image) {

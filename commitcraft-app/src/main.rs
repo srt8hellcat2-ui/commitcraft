@@ -1,9 +1,12 @@
 mod app;
+mod export;
+mod history_state;
 mod jobs;
 mod lfs_state;
 #[cfg(any(feature = "video", feature = "3d"))]
 mod media;
 mod panels;
+mod settings;
 mod theme;
 
 fn main() -> eframe::Result {

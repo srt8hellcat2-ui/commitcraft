@@ -127,6 +127,17 @@ fn reads_and_syncs_with_a_local_bare_remote() {
                 panic!("Expected a text diff");
             };
             assert_eq!(hunks[0].lines, [(LineKind::Insert, "Reviewed\n".into())]);
+            let before = &history[2].sha;
+            let after = &history[0].sha;
+            let compared = commitcraft_core::comparison::files(&repo, before, after).unwrap();
+            assert_eq!(compared, [file, note]);
+            let image = commitcraft_core::comparison::diff(&repo, before, after, file).unwrap();
+            assert_eq!(image.old_image, Some(vec![1, 2, 3]));
+            assert_eq!(image.new_image, Some(vec![7, 8, 9]));
+            assert_eq!(
+                git.commits_touching("note.txt").await.unwrap(),
+                [history[0].sha.clone()]
+            );
             git.restore_version(&history[2].sha, file).await.unwrap();
             assert_eq!(fs::read(work.join(file)).unwrap(), [1, 2, 3]);
             assert_eq!(Repo::open(&work).unwrap().status().unwrap().staged, [file]);

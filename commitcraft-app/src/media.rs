@@ -26,6 +26,9 @@ pub fn video_candidate(
         Source::Staged => repo.worktree_file_versions(WorktreeSide::Staged, path)?,
         Source::Unstaged => repo.worktree_file_versions(WorktreeSide::Unstaged, path)?,
         Source::Commit(sha) => repo.commit_file_versions(sha, path)?,
+        Source::Compare(pair) => {
+            commitcraft_core::comparison::versions(repo, &pair.before, &pair.after, path)?
+        }
     };
     let diff = classify(path, old.as_deref(), new.as_deref());
     let (old_image, new_image) = if matches!(diff, Diff::LfsPointer { .. }) {
@@ -61,7 +64,7 @@ pub fn decode_video(
 }
 
 #[cfg(feature = "3d")]
-pub fn model_thumbnail(repo: &Repo, sha: &str, path: &Path) -> Option<egui::ColorImage> {
+pub fn model_thumbnail(repo: &Repo, sha: &str, path: &Path, size: u32) -> Option<egui::ColorImage> {
     use commitcraft_core::craft::committed_file;
     use commitcraft_creative::model_preview::{is_model_path, render_bytes};
 
@@ -70,7 +73,7 @@ pub fn model_thumbnail(repo: &Repo, sha: &str, path: &Path) -> Option<egui::Colo
     }
     let bytes = committed_file(repo, sha, path).ok()??;
     let parent = path.parent()?;
-    render_bytes(path, &bytes, 72, |relative| {
+    render_bytes(path, &bytes, size, |relative| {
         committed_file(repo, sha, &parent.join(relative))
             .ok()
             .flatten()

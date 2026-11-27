@@ -8,7 +8,7 @@ use commitcraft_creative::{
     image_diff::{DiffMode, Frame, ImageDiff},
     thumbnail::{filmstrip, FilmFrame},
 };
-use egui::{ComboBox, RichText, TextureHandle, Ui};
+use egui::{RichText, TextureHandle, Ui};
 
 use crate::{
     jobs::{Decoded, Detail, Selection, Source},
@@ -55,10 +55,11 @@ pub enum Command {
     Select(Selection),
     Restore(String, PathBuf),
     Fetch(PathBuf, LfsMeta),
+    Export(String),
 }
 
 impl Inspector {
-    pub fn new(ctx: &egui::Context, mut detail: Detail) -> Self {
+    pub fn new(ctx: &egui::Context, mut detail: Detail, default_mode: DiffMode) -> Self {
         let before = detail
             .before
             .take()
@@ -90,15 +91,13 @@ impl Inspector {
                 }
             })
             .collect();
-        #[cfg(feature = "video")]
         let mut viewer = ImageDiff::default();
+        viewer.mode = default_mode;
         #[cfg(feature = "video")]
         let video = detail.video.take().map(|result| {
             viewer.mode = DiffMode::Video;
             result.map(|samples| commitcraft_creative::video_diff::VideoDiff::new(ctx, samples))
         });
-        #[cfg(not(feature = "video"))]
-        let viewer = ImageDiff::default();
         Self {
             detail,
             #[cfg(feature = "video")]
@@ -118,42 +117,38 @@ impl Inspector {
         enabled: bool,
         lfs: &LfsState,
     ) -> Option<Command> {
-        let mut next = None;
-        ui.horizontal(|ui| {
-            theme::heading(ui, "File diff", None);
+        let mut command = None;
+        ui.horizontal_wrapped(|ui| {
+            let comparing = matches!(selection.source, Source::Compare(_));
+            theme::heading(ui, if comparing { "Compare" } else { "File diff" }, None);
             ui.separator();
-            match &selection.source {
-                Source::Staged => {
-                    ui.label(RichText::new("Staged").color(theme::MUTED));
+            let label = match &selection.source {
+                Source::Staged => "Staged".into(),
+                Source::Unstaged => "Unstaged".into(),
+                Source::Commit(sha) => short(sha),
+                Source::Compare(pair) => {
+                    format!("{} to {}", short(&pair.before), short(&pair.after))
                 }
-                Source::Unstaged => {
-                    ui.label(RichText::new("Unstaged").color(theme::MUTED));
-                }
-                Source::Commit(sha) => {
-                    ui.label(
-                        RichText::new(sha.chars().take(7).collect::<String>()).color(theme::MUTED),
-                    )
-                    .on_hover_text(sha);
-                    if !self.detail.files.is_empty() {
-                        next = file_menu(ui, &self.detail);
-                    }
-                }
+            };
+            ui.label(RichText::new(label).color(theme::MUTED));
+            if self.detail.diff.is_some()
+                && ui
+                    .add_enabled(enabled, egui::Button::new("Export"))
+                    .clicked()
+            {
+                let name = self
+                    .detail
+                    .selected
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                command = Some(Command::Export(format!("{name}-diff.png")));
             }
         });
-        if !matches!(selection.source, Source::Commit(_)) {
-            ui.label(self.detail.selected.to_string_lossy());
-        }
-        if let Some(file) = next {
-            return Some(Command::Select(Selection {
-                source: selection.source.clone(),
-                file: Some(file),
-            }));
-        }
         let sha = match &selection.source {
             Source::Commit(sha) => Some(sha.as_str()),
             _ => None,
         };
-        let mut command = None;
         ui.horizontal_wrapped(|ui| {
             self.mode_selector(ui);
             if let Some(sha) = sha.filter(|_| self.detail.diff.is_some()) {
@@ -165,6 +160,60 @@ impl Inspector {
                 }
             }
         });
+        if !self.detail.files.is_empty() {
+            let width = (ui.available_width() * 0.24).clamp(94.0, 160.0);
+            let response = egui::Panel::left("diff-files")
+                .exact_size(width)
+                .show_inside(ui, |ui| {
+                    ui.strong("Files");
+                    egui::ScrollArea::vertical()
+                        .id_salt("diff-file-list")
+                        .show(ui, |ui| {
+                            self.detail.files.iter().find_map(|file| {
+                                let button = egui::Button::selectable(
+                                    *file == self.detail.selected,
+                                    file.to_string_lossy(),
+                                )
+                                .truncate();
+                                (ui.add(button)
+                                    .on_hover_text(file.display().to_string())
+                                    .clicked()
+                                    && *file != self.detail.selected)
+                                    .then(|| file.clone())
+                            })
+                        })
+                        .inner
+                });
+            if let Some(file) = response.inner {
+                return Some(Command::Select(Selection {
+                    source: selection.source.clone(),
+                    file: Some(file),
+                }));
+            }
+        }
+        if self.detail.diff.is_some() {
+            ui.add(egui::Label::new(self.detail.selected.to_string_lossy()).truncate())
+                .on_hover_text(self.detail.selected.display().to_string());
+        }
+        self.show_content(ui, selection, enabled, lfs, sha)
+            .or(command)
+    }
+
+    pub fn set_mode(&mut self, mode: DiffMode) {
+        if matches!(self.detail.diff, Some(Diff::Image { .. })) {
+            self.viewer.mode = mode;
+        }
+    }
+
+    fn show_content(
+        &mut self,
+        ui: &mut Ui,
+        selection: &Selection,
+        enabled: bool,
+        lfs: &LfsState,
+        sha: Option<&str>,
+    ) -> Option<Command> {
+        let mut command = None;
         if !self.versions.is_empty() {
             if let Some(sha) = filmstrip(ui, &self.versions, sha) {
                 return Some(Command::Select(Selection {
@@ -254,7 +303,14 @@ impl Inspector {
                 ui.label(RichText::new("Binary file changed").strong());
                 ui.label(format!("{old_size} bytes → {new_size} bytes"));
             }
-            None => theme::empty(ui, "This commit has no file changes."),
+            None => theme::empty(
+                ui,
+                if matches!(selection.source, Source::Compare(_)) {
+                    "These commits have identical trees."
+                } else {
+                    "This commit has no file changes."
+                },
+            ),
         }
         command
     }
@@ -344,22 +400,6 @@ impl Inspector {
     }
 }
 
-fn file_menu(ui: &mut Ui, detail: &Detail) -> Option<PathBuf> {
-    let mut next = None;
-    ComboBox::from_id_salt("commit-files")
-        .selected_text(detail.selected.to_string_lossy())
-        .width(ui.available_width().min(350.0))
-        .show_ui(ui, |ui| {
-            for file in &detail.files {
-                let selected = *file == detail.selected;
-                if ui
-                    .selectable_label(selected, file.to_string_lossy())
-                    .clicked()
-                    && !selected
-                {
-                    next = Some(file.clone());
-                }
-            }
-        });
-    next
+fn short(sha: &str) -> String {
+    sha.chars().take(7).collect()
 }

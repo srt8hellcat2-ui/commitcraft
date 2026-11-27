@@ -1,17 +1,22 @@
 use std::{collections::HashMap, path::PathBuf};
 
+mod controls;
+mod workspace;
+
 use anyhow::Result;
 use egui::{Align2, Context, RichText, TextureHandle, Ui};
 
 use crate::{
+    export::Export,
+    history_state::Search,
     jobs::{Action, Detail, Event, JobRunner, Previews, Selection, Snapshot, Source},
     lfs_state::LfsState,
     panels::{
         branches::{self, Toolbar},
         commit_bar,
-        diff::{Command, Inspector},
-        history, status,
+        diff::Inspector,
     },
+    settings::Settings,
     theme,
 };
 
@@ -38,6 +43,10 @@ pub struct CommitCraft {
     message: String,
     notice: Option<(String, bool)>,
     diff_error: Option<String>,
+    settings: Settings,
+    settings_open: bool,
+    search: Search,
+    exporting: bool,
 }
 
 impl CommitCraft {
@@ -59,6 +68,10 @@ impl CommitCraft {
             message: String::new(),
             notice: None,
             diff_error: None,
+            settings: crate::settings::load_default(),
+            settings_open: false,
+            search: Search::default(),
+            exporting: false,
         };
         if let Some(path) = path {
             app.open(path);
@@ -69,8 +82,9 @@ impl CommitCraft {
     fn open(&mut self, path: PathBuf) {
         self.busy = true;
         self.notice = None;
+        let depth = self.settings.history_depth;
         self.jobs.read(
-            move || Snapshot::load(&path),
+            move || Snapshot::load(&path, depth),
             |result| Event::Repository(Box::new(result)),
         );
     }
@@ -79,7 +93,8 @@ impl CommitCraft {
         if let Some(repo) = &self.repo {
             self.busy = true;
             self.notice = None;
-            self.jobs.mutate(repo.root.clone(), action);
+            self.jobs
+                .mutate(repo.root.clone(), action, self.settings.history_depth);
         }
     }
 
@@ -91,8 +106,16 @@ impl CommitCraft {
         if let (Some(repo), Some(selection)) = (&self.repo, selection.clone()) {
             let root = repo.root.clone();
             let generation = self.selection_generation;
+            let settings = self.settings;
             self.jobs.read(
-                move || Detail::load(&root, selection),
+                move || {
+                    Detail::load(
+                        &root,
+                        selection,
+                        settings.history_depth,
+                        settings.thumbnail_size,
+                    )
+                },
                 move |result| Event::Selection(generation, Box::new(result)),
             );
         }
@@ -113,10 +136,24 @@ impl CommitCraft {
                         .as_ref()
                         .is_some_and(|path| snapshot.status.unstaged.contains(path)),
                     Source::Commit(sha) => snapshot.commits.iter().any(|commit| &commit.sha == sha),
+                    Source::Compare(pair) => [&pair.before, &pair.after]
+                        .iter()
+                        .all(|sha| snapshot.commits.iter().any(|commit| &commit.sha == *sha)),
                 })
         } else {
             self.message.clear();
+            self.search.query.clear();
             None
+        };
+        self.repo = Some(snapshot);
+        self.refresh_previews();
+        self.search_changed();
+        self.select(selection);
+    }
+
+    fn refresh_previews(&mut self) {
+        let Some(snapshot) = self.repo.as_ref() else {
+            return;
         };
         self.repo_generation += 1;
         self.history_previews.clear();
@@ -133,12 +170,11 @@ impl CommitCraft {
             staged: snapshot.status.staged.clone(),
             unstaged: snapshot.status.unstaged.clone(),
         };
+        let size = self.settings.thumbnail_size;
         self.jobs.read(
-            move || Previews::load(&root, commits, status),
+            move || Previews::load(&root, commits, status, size),
             move |result| Event::Preview(generation, result),
         );
-        self.repo = Some(snapshot);
-        self.select(selection);
     }
 
     fn error(&mut self, error: &anyhow::Error) {
@@ -151,6 +187,7 @@ impl CommitCraft {
             return;
         };
         match command {
+            Toolbar::Settings => self.settings_open = true,
             Toolbar::Open => self.dialog = Some(Dialog::Open(String::new())),
             Toolbar::Refresh => {
                 if let Some(repo) = &self.repo {
@@ -218,117 +255,13 @@ impl CommitCraft {
             self.dialog = None;
         }
     }
-
-    fn workspace(&mut self, ui: &mut Ui) {
-        match &self.repo {
-            Some(repo) => {
-                let mut next = None;
-                let width = ui.available_width();
-                egui::Panel::left("history")
-                    .default_size(width * 0.40)
-                    .size_range(240.0..=width * 0.57)
-                    .frame(theme::panel(theme::PANEL, 14))
-                    .show_inside(ui, |ui| {
-                        next = history::show(
-                            ui,
-                            repo,
-                            &self.history_previews,
-                            self.selection.as_ref(),
-                        );
-                    });
-                let height = (ui.available_height() * 0.42).max(155.0);
-                let mut action = None;
-                egui::Panel::top("status")
-                    .default_size(height)
-                    .size_range(130.0..=ui.available_height() - 120.0)
-                    .resizable(true)
-                    .frame(theme::panel(theme::PANEL, 14))
-                    .show_inside(ui, |ui| {
-                        let response = status::show(
-                            ui,
-                            repo,
-                            &self.status_previews,
-                            self.selection.as_ref(),
-                            !self.busy,
-                        );
-                        next = response.select.or(next.take());
-                        action = response.action;
-                    });
-                let mut command = None;
-                egui::CentralPanel::default()
-                    .frame(theme::panel(theme::BASE, 14))
-                    .show_inside(ui, |ui| {
-                        if let (Some(inspector), Some(selection)) =
-                            (&mut self.inspector, &self.selection)
-                        {
-                            command = inspector.show(ui, selection, !self.busy, &self.lfs);
-                        } else {
-                            theme::heading(ui, "File diff", None);
-                            if let Some(error) = &self.diff_error {
-                                ui.label(RichText::new(error).color(theme::RED));
-                            } else if self.selection.is_some() {
-                                ui.spinner();
-                            } else {
-                                theme::empty(
-                                    ui,
-                                    "Select a changed file or commit to see its diff.",
-                                );
-                            }
-                        }
-                    });
-                match command {
-                    Some(Command::Select(selection)) => next = Some(selection),
-                    Some(Command::Restore(sha, path)) => {
-                        self.dialog = Some(Dialog::Restore(sha, path))
-                    }
-                    Some(Command::Fetch(path, object)) => {
-                        self.lfs = LfsState {
-                            cancel: Some(self.jobs.fetch_lfs(repo.root.clone(), path, object)),
-                            ..LfsState::default()
-                        };
-                        self.busy = true;
-                    }
-                    None => {}
-                }
-                if next.is_some() && self.lfs.cancel.is_none() {
-                    self.select(next);
-                }
-                if let Some(action) = action {
-                    self.mutate(action);
-                }
-            }
-            None => {
-                egui::CentralPanel::default()
-                    .frame(theme::panel(theme::BASE, 24))
-                    .show_inside(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(ui.available_height() * 0.28);
-                            theme::mark(ui, 39.0);
-                            ui.label(RichText::new("Open a Git repository").size(28.0).strong());
-                            ui.label(
-                                RichText::new("Browse commits and compare changes to your files.")
-                                    .color(theme::MUTED),
-                            );
-                            ui.add_space(12.0);
-                            if ui
-                                .add_enabled(
-                                    !self.busy,
-                                    egui::Button::new("Open repository…")
-                                        .min_size(egui::vec2(170.0, 36.0)),
-                                )
-                                .clicked()
-                            {
-                                self.dialog = Some(Dialog::Open(String::new()));
-                            }
-                        });
-                    });
-            }
-        }
-    }
 }
 
 impl eframe::App for CommitCraft {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if let Some((export, image)) = Export::capture(ctx) {
+            self.jobs.read(move || export.save(&image), Event::Export);
+        }
         while let Some(event) = self.jobs.poll() {
             match event {
                 Event::Repository(result) => {
@@ -376,6 +309,24 @@ impl eframe::App for CommitCraft {
                     self.status_previews = upload(ctx, previews.status);
                     self.variations = upload(ctx, previews.variations);
                 }
+                Event::Search(generation, result) if generation == self.search.generation => {
+                    self.search.pending = false;
+                    match result {
+                        Ok(paths) => self.search.paths = Some(paths),
+                        Err(error) => self.search.error = Some(format!("{error:#}")),
+                    }
+                }
+                Event::Export(result) => {
+                    self.exporting = false;
+                    match result {
+                        Ok(Some(path)) => {
+                            self.notice = Some((format!("Saved {}", path.display()), false))
+                        }
+                        Ok(None) => {}
+                        Err(error) => self.error(&error),
+                    }
+                }
+                Event::Terminal(Err(error)) => self.error(&error),
                 Event::LfsProgress(progress) => self.lfs.progress = Some(progress),
                 Event::LfsFinished(result) => {
                     self.lfs.finish(result);
@@ -383,7 +334,13 @@ impl eframe::App for CommitCraft {
                 }
                 Event::Selection(generation, result) if generation == self.selection_generation => {
                     match *result {
-                        Ok(detail) => self.inspector = Some(Inspector::new(ctx, detail)),
+                        Ok(detail) => {
+                            self.inspector = Some(Inspector::new(
+                                ctx,
+                                detail,
+                                crate::settings::diff_mode(self.settings.diff_mode),
+                            ))
+                        }
                         Err(error) => self.diff_error = Some(format!("{error:#}")),
                     }
                 }
@@ -394,6 +351,7 @@ impl eframe::App for CommitCraft {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.shortcuts(&ctx);
         if !self.busy {
             if let Some(path) = ctx.input(|input| {
                 input
@@ -408,6 +366,14 @@ impl eframe::App for CommitCraft {
         egui::Panel::top("toolbar")
             .frame(theme::panel(theme::PANEL, 12))
             .show_inside(ui, |ui| self.toolbar(ui));
+        if matches!(
+            self.selection.as_ref().map(|selection| &selection.source),
+            Some(Source::Compare(_))
+        ) {
+            egui::Panel::top("compare-toolbar")
+                .frame(theme::panel(theme::PANEL, 8))
+                .show_inside(ui, |ui| self.comparison_toolbar(ui));
+        }
         if self.busy || self.notice.is_some() {
             egui::Panel::bottom("notice")
                 .frame(theme::panel(theme::INSET, 8))
@@ -443,6 +409,7 @@ impl eframe::App for CommitCraft {
         }
         self.workspace(ui);
         self.show_dialog(&ctx);
+        self.show_settings(&ctx);
     }
 }
 
