@@ -6,3 +6,5 @@ pub mod ops;
 pub mod repo;
 
 mod changes;
+pub mod craft;
+pub mod variation;

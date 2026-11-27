@@ -10,3 +10,16 @@ image.workspace = true
 directories = "6"
 sha2 = "0.10"
 tempfile.workspace = true
+ffmpeg-next = { version = "8", default-features = false, features = ["codec", "format", "software-scaling"], optional = true }
+wgpu = { version = "27", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12", "gles"], optional = true }
+gltf = { version = "1.4", default-features = false, features = ["utils"], optional = true }
+tobj = { version = "4", default-features = false, optional = true }
+base64 = { version = "0.22", optional = true }
+bytemuck = { version = "1", features = ["derive"], optional = true }
+glam = { version = "0.30", optional = true }
+pollster = { version = "0.4", optional = true }
+
+[features]
+default = []
+video = ["dep:ffmpeg-next"]
+3d = ["dep:wgpu", "dep:gltf", "dep:tobj", "dep:base64", "dep:bytemuck", "dep:glam", "dep:pollster"]

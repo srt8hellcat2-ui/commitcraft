@@ -5,10 +5,11 @@ use egui::{Align2, Context, RichText, TextureHandle, Ui};
 
 use crate::{
     jobs::{Action, Detail, Event, JobRunner, Previews, Selection, Snapshot, Source},
+    lfs_state::LfsState,
     panels::{
         branches::{self, Toolbar},
         commit_bar,
-        diff::Inspector,
+        diff::{Command, Inspector},
         history, status,
     },
     theme,
@@ -18,6 +19,7 @@ enum Dialog {
     Open(String),
     Create(String),
     Delete(String),
+    Restore(String, PathBuf),
 }
 
 pub struct CommitCraft {
@@ -25,6 +27,8 @@ pub struct CommitCraft {
     repo: Option<Snapshot>,
     selection: Option<Selection>,
     inspector: Option<Inspector>,
+    variations: HashMap<String, TextureHandle>,
+    lfs: LfsState,
     dialog: Option<Dialog>,
     history_previews: HashMap<String, TextureHandle>,
     status_previews: HashMap<Selection, TextureHandle>,
@@ -44,6 +48,8 @@ impl CommitCraft {
             repo: None,
             selection: None,
             inspector: None,
+            variations: HashMap::new(),
+            lfs: LfsState::default(),
             dialog: None,
             history_previews: HashMap::new(),
             status_previews: HashMap::new(),
@@ -79,6 +85,7 @@ impl CommitCraft {
 
     fn select(&mut self, selection: Option<Selection>) {
         self.selection_generation += 1;
+        self.lfs.result = None;
         self.inspector = None;
         self.diff_error = None;
         if let (Some(repo), Some(selection)) = (&self.repo, selection.clone()) {
@@ -86,7 +93,7 @@ impl CommitCraft {
             let generation = self.selection_generation;
             self.jobs.read(
                 move || Detail::load(&root, selection),
-                move |result| Event::Selection(generation, result),
+                move |result| Event::Selection(generation, Box::new(result)),
             );
         }
         self.selection = selection;
@@ -114,6 +121,7 @@ impl CommitCraft {
         self.repo_generation += 1;
         self.history_previews.clear();
         self.status_previews.clear();
+        self.variations.clear();
         let generation = self.repo_generation;
         let root = snapshot.root.clone();
         let commits = snapshot
@@ -138,7 +146,8 @@ impl CommitCraft {
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
-        let Some(command) = branches::show(ui, self.repo.as_ref(), !self.busy) else {
+        let Some(command) = branches::show(ui, self.repo.as_ref(), &self.variations, !self.busy)
+        else {
             return;
         };
         match command {
@@ -148,7 +157,7 @@ impl CommitCraft {
                     self.open(repo.root.clone());
                 }
             }
-            Toolbar::Create => self.dialog = Some(Dialog::Create(String::new())),
+            Toolbar::Create(name) => self.dialog = Some(Dialog::Create(name)),
             Toolbar::Delete(branch) => self.dialog = Some(Dialog::Delete(branch)),
             Toolbar::Git(action) => self.mutate(action),
         }
@@ -160,8 +169,9 @@ impl CommitCraft {
         };
         let (title, button) = match dialog {
             Dialog::Open(_) => ("Open repository", "Open"),
-            Dialog::Create(_) => ("Create a branch", "Create branch"),
-            Dialog::Delete(_) => ("Delete local branch", "Delete branch"),
+            Dialog::Create(_) => ("New variation", "Create variation"),
+            Dialog::Delete(_) => ("Delete local variation", "Delete variation"),
+            Dialog::Restore(..) => ("Restore this version", "Restore"),
         };
         let mut open = true;
         let mut submit = false;
@@ -176,7 +186,14 @@ impl CommitCraft {
                     Dialog::Open(path) => {
                         input(ui, "Repository folder", "Path to a Git working tree", path)
                     }
-                    Dialog::Create(name) => input(ui, "Branch name", "feature/preview", name),
+                    Dialog::Create(name) => input(ui, "Variation name", "feature/preview", name),
+                    Dialog::Restore(_, path) => {
+                        ui.label(format!(
+                            "Replace and stage {}? This overwrites local changes to the file.",
+                            path.display()
+                        ));
+                        (true, false)
+                    }
                     Dialog::Delete(name) => {
                         ui.label(format!("Delete the local branch {name}?"));
                         (true, false)
@@ -194,6 +211,7 @@ impl CommitCraft {
                 Some(Dialog::Open(path)) => self.open(PathBuf::from(path.trim())),
                 Some(Dialog::Create(name)) => self.mutate(Action::Create(name.trim().to_owned())),
                 Some(Dialog::Delete(name)) => self.mutate(Action::Delete(name)),
+                Some(Dialog::Restore(sha, path)) => self.mutate(Action::Restore(sha, path)),
                 None => {}
             }
         } else if cancel || !open || ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -236,13 +254,14 @@ impl CommitCraft {
                         next = response.select.or(next.take());
                         action = response.action;
                     });
+                let mut command = None;
                 egui::CentralPanel::default()
                     .frame(theme::panel(theme::BASE, 14))
                     .show_inside(ui, |ui| {
                         if let (Some(inspector), Some(selection)) =
                             (&mut self.inspector, &self.selection)
                         {
-                            next = inspector.show(ui, selection).or(next.take());
+                            command = inspector.show(ui, selection, !self.busy, &self.lfs);
                         } else {
                             theme::heading(ui, "File diff", None);
                             if let Some(error) = &self.diff_error {
@@ -257,7 +276,21 @@ impl CommitCraft {
                             }
                         }
                     });
-                if next.is_some() {
+                match command {
+                    Some(Command::Select(selection)) => next = Some(selection),
+                    Some(Command::Restore(sha, path)) => {
+                        self.dialog = Some(Dialog::Restore(sha, path))
+                    }
+                    Some(Command::Fetch(path, object)) => {
+                        self.lfs = LfsState {
+                            cancel: Some(self.jobs.fetch_lfs(repo.root.clone(), path, object)),
+                            ..LfsState::default()
+                        };
+                        self.busy = true;
+                    }
+                    None => {}
+                }
+                if next.is_some() && self.lfs.cancel.is_none() {
                     self.select(next);
                 }
                 if let Some(action) = action {
@@ -341,9 +374,15 @@ impl eframe::App for CommitCraft {
                 Event::Preview(generation, Ok(previews)) if generation == self.repo_generation => {
                     self.history_previews = upload(ctx, previews.history);
                     self.status_previews = upload(ctx, previews.status);
+                    self.variations = upload(ctx, previews.variations);
+                }
+                Event::LfsProgress(progress) => self.lfs.progress = Some(progress),
+                Event::LfsFinished(result) => {
+                    self.lfs.finish(result);
+                    self.busy = false;
                 }
                 Event::Selection(generation, result) if generation == self.selection_generation => {
-                    match result {
+                    match *result {
                         Ok(detail) => self.inspector = Some(Inspector::new(ctx, detail)),
                         Err(error) => self.diff_error = Some(format!("{error:#}")),
                     }

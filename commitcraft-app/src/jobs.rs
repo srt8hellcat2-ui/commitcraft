@@ -8,11 +8,15 @@ use anyhow::{Context, Result};
 use commitcraft_core::{
     diff::{is_image_path, Diff},
     graph::CommitGraph,
+    lfs::{FetchError, LfsFetcher, LfsMeta, Progress},
     ops::GitOps,
     repo::{Commit, Repo, Status},
     FileDiff, WorktreeSide,
 };
-use commitcraft_creative::thumbnail::{color_image, generate_from_bytes};
+use commitcraft_creative::{
+    image_diff::pixel_difference,
+    thumbnail::{color_image, generate_from_bytes},
+};
 use egui::ColorImage;
 use tokio::{runtime::Runtime, task::JoinHandle};
 
@@ -71,6 +75,7 @@ impl JobRunner {
                     Action::Switch(branch) => git.switch(branch).await,
                     Action::Create(branch) => git.create_branch(branch).await,
                     Action::Delete(branch) => git.delete_branch(branch).await,
+                    Action::Restore(sha, path) => git.restore_version(sha, path).await,
                     Action::Push => git.push().await,
                     Action::Pull => git.pull().await,
                 };
@@ -85,6 +90,28 @@ impl JobRunner {
         );
     }
 
+    pub fn fetch_lfs(
+        &self,
+        root: PathBuf,
+        path: PathBuf,
+        object: LfsMeta,
+    ) -> tokio::sync::watch::Sender<bool> {
+        let (cancel, receiver) = tokio::sync::watch::channel(false);
+        let sender = self.sender.clone();
+        let ctx = self.context.clone();
+        let job = self.runtime.spawn(async move {
+            Ok(LfsFetcher::new(root)
+                .fetch(&path, &[object], receiver, |progress| {
+                    if sender.send(Event::LfsProgress(progress)).is_ok() {
+                        ctx.request_repaint();
+                    }
+                })
+                .await)
+        });
+        self.watch(job, Event::LfsFinished);
+        cancel
+    }
+
     pub fn poll(&self) -> Option<Event> {
         self.receiver.try_recv().ok()
     }
@@ -94,7 +121,9 @@ pub enum Event {
     Repository(Box<Result<Snapshot>>),
     Mutation(Box<Result<Mutation>>),
     Preview(u64, Result<Previews>),
-    Selection(u64, Result<Detail>),
+    Selection(u64, Box<Result<Detail>>),
+    LfsProgress(Progress),
+    LfsFinished(Result<std::result::Result<(), FetchError>>),
 }
 
 pub enum Action {
@@ -104,6 +133,7 @@ pub enum Action {
     Switch(String),
     Create(String),
     Delete(String),
+    Restore(String, PathBuf),
     Push,
     Pull,
 }
@@ -117,6 +147,7 @@ impl Action {
             Self::Switch(_) => "Branch switched",
             Self::Create(_) => "Branch created",
             Self::Delete(_) => "Branch deleted",
+            Self::Restore(..) => "Version restored and staged",
             Self::Push => "Push complete",
             Self::Pull => "Pull complete",
         }
@@ -175,6 +206,17 @@ pub struct Detail {
     pub diff: Option<Diff>,
     pub before: Option<Decoded>,
     pub after: Option<Decoded>,
+    pub delta: Option<ColorImage>,
+    pub versions: Vec<Version>,
+    pub projects: Vec<(PathBuf, commitcraft_core::craft::CraftMeta)>,
+    #[cfg(feature = "video")]
+    pub video: Option<Result<commitcraft_creative::video_diff::VideoSamples, String>>,
+}
+
+pub struct Version {
+    pub sha: String,
+    pub date: i64,
+    pub image: Option<ColorImage>,
 }
 
 pub enum Decoded {
@@ -200,30 +242,88 @@ impl Detail {
                 diff: None,
                 before: None,
                 after: None,
+                delta: None,
+                versions: Vec::new(),
+                projects: Vec::new(),
+                #[cfg(feature = "video")]
+                video: None,
             });
         };
+        let projects = match &selection.source {
+            Source::Commit(sha) => commitcraft_core::craft::touched_projects(&repo, sha, &files)?,
+            _ => Vec::new(),
+        };
+        #[cfg(feature = "video")]
+        let video_input = crate::media::video_candidate(&repo, &selection.source, &selected)?;
+        #[cfg(not(feature = "video"))]
+        let video_input: Option<FileDiff> = None;
+        let is_video = video_input.is_some();
         let FileDiff {
             diff,
             old_image,
             new_image,
-        } = match selection.source {
-            Source::Staged => repo.diff_staged(&selected)?,
-            Source::Unstaged => repo.diff_unstaged(&selected)?,
-            Source::Commit(sha) => repo.diff_commit(&sha, &selected)?,
+        } = if let Some(versions) = video_input {
+            versions
+        } else {
+            match selection.source {
+                Source::Staged => repo.diff_staged(&selected)?,
+                Source::Unstaged => repo.diff_unstaged(&selected)?,
+                Source::Commit(sha) => repo.diff_commit(&sha, &selected)?,
+            }
+        };
+        #[cfg(feature = "video")]
+        let video = if is_video {
+            old_image
+                .as_deref()
+                .zip(new_image.as_deref())
+                .map(|(old, new)| {
+                    crate::media::decode_video(&selected, old, new)
+                        .map_err(|error| format!("{error:#}"))
+                })
+        } else {
+            None
         };
         let decode = |bytes: Vec<u8>| {
             generate_from_bytes(&selected, &bytes, 2048).map_or(Decoded::Unreadable, |image| {
                 Decoded::Image(color_image(image))
             })
         };
-        let before = old_image.map(decode);
-        let after = new_image.map(decode);
+        let (before, after) = if is_video {
+            (None, None)
+        } else {
+            (old_image.map(decode), new_image.map(decode))
+        };
+        fn color(decoded: Option<&Decoded>) -> Option<&ColorImage> {
+            match decoded {
+                Some(Decoded::Image(image)) => Some(image),
+                _ => None,
+            }
+        }
+        let delta = if matches!(before, Some(Decoded::Unreadable))
+            || matches!(after, Some(Decoded::Unreadable))
+        {
+            None
+        } else {
+            pixel_difference(color(before.as_ref()), color(after.as_ref()))
+        };
+        let versions = if matches!(diff, Diff::Image { .. } | Diff::LfsPointer { .. })
+            && is_image_path(&selected)
+        {
+            image_versions(&repo, &selected)?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             files,
             selected,
             diff: Some(diff),
             before,
             after,
+            delta,
+            versions,
+            projects,
+            #[cfg(feature = "video")]
+            video,
         })
     }
 }
@@ -232,6 +332,7 @@ impl Detail {
 pub struct Previews {
     pub history: HashMap<String, ColorImage>,
     pub status: HashMap<Selection, ColorImage>,
+    pub variations: HashMap<String, ColorImage>,
 }
 
 impl Previews {
@@ -256,14 +357,29 @@ impl Previews {
         }
         for sha in commits {
             if let Ok(files) = repo.commit_files(&sha) {
-                if let Some(image) = files
+                let image = files
                     .iter()
                     .filter(|path| is_image_path(path))
-                    .find_map(|path| preview(path, repo.commit_preview(&sha, path)))
-                {
+                    .find_map(|path| preview(path, repo.commit_preview(&sha, path)));
+                #[cfg(feature = "3d")]
+                let image = files
+                    .iter()
+                    .find_map(|path| crate::media::model_thumbnail(&repo, &sha, path))
+                    .or(image);
+                if let Some(image) = image {
                     previews.history.insert(sha, image);
                 }
             }
+        }
+        if let Ok(variations) = commitcraft_core::variation::previews(&repo) {
+            previews.variations = variations
+                .into_iter()
+                .filter_map(|variation| {
+                    let (path, bytes) = variation.image?;
+                    let image = generate_from_bytes(&path, &bytes, 64)?;
+                    Some((variation.name, color_image(image)))
+                })
+                .collect();
         }
         Ok(previews)
     }
@@ -275,4 +391,30 @@ fn preview(
 ) -> Option<ColorImage> {
     let bytes = bytes.ok()??;
     generate_from_bytes(path, &bytes, 72).map(color_image)
+}
+
+fn image_versions(repo: &Repo, file: &Path) -> Result<Vec<Version>> {
+    let mut versions = Vec::new();
+    let commits = repo.log(120)?;
+    for row in CommitGraph::new(&commits).rows {
+        let commit = &commits[row.commit];
+        if repo
+            .commit_files(&commit.sha)
+            .is_ok_and(|files| files.iter().any(|path| path == file))
+        {
+            let image = match repo.diff_commit(&commit.sha, file) {
+                Ok(diff) => diff
+                    .new_image
+                    .and_then(|bytes| generate_from_bytes(file, &bytes, 72))
+                    .map(color_image),
+                Err(_) => None,
+            };
+            versions.push(Version {
+                sha: commit.sha.clone(),
+                date: commit.date,
+                image,
+            });
+        }
+    }
+    Ok(versions)
 }

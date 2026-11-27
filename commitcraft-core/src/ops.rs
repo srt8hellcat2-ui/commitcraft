@@ -104,6 +104,22 @@ impl GitOps {
         self.run(["commit", "-m", message]).await
     }
 
+    pub async fn restore_version(&self, sha: &str, path: &Path) -> Result<Output, Error> {
+        if !matches!(sha.len(), 40 | 64) || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "Invalid commit ID").into(),
+            );
+        }
+        self.run([
+            OsStr::new("--literal-pathspecs"),
+            OsStr::new("checkout"),
+            OsStr::new(sha),
+            OsStr::new("--"),
+            path.as_os_str(),
+        ])
+        .await
+    }
+
     pub async fn switch(&self, branch: &str) -> Result<Output, Error> {
         self.run(["switch", "--no-guess", "--", branch]).await
     }

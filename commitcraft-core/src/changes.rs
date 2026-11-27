@@ -25,6 +25,8 @@ pub struct FileDiff {
     pub new_image: Option<Vec<u8>>,
 }
 
+pub type FileContents = Option<Vec<u8>>;
+
 struct FileVersions {
     old: Option<Vec<u8>>,
     new: Option<Vec<u8>>,
@@ -56,12 +58,26 @@ impl Repo {
     }
 
     pub fn diff_commit(&self, sha: &str, path: &Path) -> Result<FileDiff> {
+        let (old, new) = self.commit_file_versions(sha, path)?;
+        Ok(FileDiff::new(path, old, new))
+    }
+
+    pub fn commit_file_versions(
+        &self,
+        sha: &str,
+        path: &Path,
+    ) -> Result<(FileContents, FileContents)> {
         let (old, new) = self.commit_trees(sha)?;
-        Ok(FileDiff::new(
-            path,
-            tree_blob(&old, path)?,
-            tree_blob(&new, path)?,
-        ))
+        Ok((tree_blob(&old, path)?, tree_blob(&new, path)?))
+    }
+
+    pub fn worktree_file_versions(
+        &self,
+        side: WorktreeSide,
+        path: &Path,
+    ) -> Result<(FileContents, FileContents)> {
+        let FileVersions { old, new } = self.worktree_blobs(side, path)?;
+        Ok((old, new))
     }
 
     pub fn commit_files(&self, sha: &str) -> Result<Vec<PathBuf>> {

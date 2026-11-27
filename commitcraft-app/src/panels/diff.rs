@@ -1,11 +1,18 @@
 use std::path::PathBuf;
 
-use commitcraft_core::diff::{Diff, LineKind};
-use commitcraft_creative::image_diff::{Frame, ImageDiff};
+use commitcraft_core::{
+    diff::{Diff, LineKind},
+    lfs::LfsMeta,
+};
+use commitcraft_creative::{
+    image_diff::{DiffMode, Frame, ImageDiff},
+    thumbnail::{filmstrip, FilmFrame},
+};
 use egui::{ComboBox, RichText, TextureHandle, Ui};
 
 use crate::{
     jobs::{Decoded, Detail, Selection, Source},
+    lfs_state::LfsState,
     theme,
 };
 
@@ -14,6 +21,10 @@ pub struct Inspector {
     before: Option<Texture>,
     after: Option<Texture>,
     viewer: ImageDiff,
+    delta: Option<TextureHandle>,
+    versions: Vec<FilmFrame>,
+    #[cfg(feature = "video")]
+    video: Option<Result<commitcraft_creative::video_diff::VideoDiff, String>>,
 }
 
 enum Texture {
@@ -40,6 +51,12 @@ impl Texture {
     }
 }
 
+pub enum Command {
+    Select(Selection),
+    Restore(String, PathBuf),
+    Fetch(PathBuf, LfsMeta),
+}
+
 impl Inspector {
     pub fn new(ctx: &egui::Context, mut detail: Detail) -> Self {
         let before = detail
@@ -50,15 +67,57 @@ impl Inspector {
             .after
             .take()
             .map(|image| Texture::upload(ctx, "after", image));
+        let delta = detail
+            .delta
+            .take()
+            .map(|image| ctx.load_texture("pixel difference", image, egui::TextureOptions::LINEAR));
+        let versions = std::mem::take(&mut detail.versions)
+            .into_iter()
+            .map(|version| {
+                let date = time::OffsetDateTime::from_unix_timestamp(version.date)
+                    .ok()
+                    .and_then(|date| {
+                        date.format(time::macros::format_description!("[year]-[month]-[day]"))
+                            .ok()
+                    })
+                    .unwrap_or_default();
+                FilmFrame {
+                    sha: version.sha,
+                    date,
+                    thumbnail: version.image.map(|image| {
+                        ctx.load_texture("image version", image, egui::TextureOptions::LINEAR)
+                    }),
+                }
+            })
+            .collect();
+        #[cfg(feature = "video")]
+        let mut viewer = ImageDiff::default();
+        #[cfg(feature = "video")]
+        let video = detail.video.take().map(|result| {
+            viewer.mode = DiffMode::Video;
+            result.map(|samples| commitcraft_creative::video_diff::VideoDiff::new(ctx, samples))
+        });
+        #[cfg(not(feature = "video"))]
+        let viewer = ImageDiff::default();
         Self {
             detail,
+            #[cfg(feature = "video")]
+            video,
+            delta,
+            versions,
             before,
             after,
-            viewer: ImageDiff::default(),
+            viewer,
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, selection: &Selection) -> Option<Selection> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        selection: &Selection,
+        enabled: bool,
+        lfs: &LfsState,
+    ) -> Option<Command> {
         let mut next = None;
         ui.horizontal(|ui| {
             theme::heading(ui, "File diff", None);
@@ -84,12 +143,56 @@ impl Inspector {
         if !matches!(selection.source, Source::Commit(_)) {
             ui.label(self.detail.selected.to_string_lossy());
         }
-        ui.add_space(5.0);
+        if let Some(file) = next {
+            return Some(Command::Select(Selection {
+                source: selection.source.clone(),
+                file: Some(file),
+            }));
+        }
+        let sha = match &selection.source {
+            Source::Commit(sha) => Some(sha.as_str()),
+            _ => None,
+        };
+        let mut command = None;
+        ui.horizontal_wrapped(|ui| {
+            self.mode_selector(ui);
+            if let Some(sha) = sha.filter(|_| self.detail.diff.is_some()) {
+                if ui
+                    .add_enabled(enabled, egui::Button::new("Restore this version"))
+                    .clicked()
+                {
+                    command = Some(Command::Restore(sha.into(), self.detail.selected.clone()));
+                }
+            }
+        });
+        if !self.versions.is_empty() {
+            if let Some(sha) = filmstrip(ui, &self.versions, sha) {
+                return Some(Command::Select(Selection {
+                    source: Source::Commit(sha),
+                    file: Some(self.detail.selected.clone()),
+                }));
+            }
+        }
+        self.project_metadata(ui);
+        ui.add_space(4.0);
+        #[cfg(feature = "video")]
+        if self.viewer.mode == DiffMode::Video {
+            if let Some(video) = &mut self.video {
+                match video {
+                    Ok(video) => video.show(ui),
+                    Err(error) => {
+                        ui.label(RichText::new(error.as_str()).color(theme::RED));
+                    }
+                }
+                return command;
+            }
+        }
         match &self.detail.diff {
-            Some(Diff::Image { .. }) => self.viewer.side_by_side(
+            Some(Diff::Image { .. }) => self.viewer.show(
                 ui,
                 Texture::as_frame(self.before.as_ref()),
                 Texture::as_frame(self.after.as_ref()),
+                self.delta.as_ref(),
             ),
             Some(Diff::Text { hunks, .. }) if hunks.is_empty() => {
                 theme::empty(ui, "No text content changed.");
@@ -132,6 +235,20 @@ impl Inspector {
                 );
                 ui.label(format!("{size} bytes"));
                 ui.label(format!("SHA-256  {oid}"));
+                if lfs.cancel.is_none()
+                    && ui
+                        .add_enabled(enabled, egui::Button::new("Download LFS object"))
+                        .clicked()
+                {
+                    command = Some(Command::Fetch(
+                        self.detail.selected.clone(),
+                        LfsMeta {
+                            oid: oid.clone(),
+                            size: *size,
+                        },
+                    ));
+                }
+                lfs.show(ui);
             }
             Some(Diff::Binary { old_size, new_size }) => {
                 ui.label(RichText::new("Binary file changed").strong());
@@ -139,10 +256,91 @@ impl Inspector {
             }
             None => theme::empty(ui, "This commit has no file changes."),
         }
-        next.map(|file| Selection {
-            source: selection.source.clone(),
-            file: Some(file),
-        })
+        command
+    }
+    fn mode_selector(&mut self, ui: &mut Ui) {
+        let image = matches!(self.detail.diff, Some(Diff::Image { .. }));
+        #[cfg(feature = "video")]
+        let video = self.video.is_some();
+        #[cfg(not(feature = "video"))]
+        let video = false;
+        if image || video {
+            egui::Frame::new()
+                .fill(theme::PANEL)
+                .inner_margin(2)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        for (mode, label) in DiffMode::ALL {
+                            if ui
+                                .add_enabled(
+                                    image,
+                                    egui::Button::selectable(self.viewer.mode == mode, label),
+                                )
+                                .clicked()
+                            {
+                                self.viewer.mode = mode;
+                            }
+                        }
+                        #[cfg(feature = "video")]
+                        if ui
+                            .add_enabled(
+                                video,
+                                egui::Button::selectable(
+                                    self.viewer.mode == DiffMode::Video,
+                                    "Video",
+                                ),
+                            )
+                            .clicked()
+                        {
+                            self.viewer.mode = DiffMode::Video;
+                        }
+                    });
+                });
+        }
+    }
+
+    fn project_metadata(&self, ui: &mut Ui) {
+        if self.detail.projects.is_empty() {
+            return;
+        }
+        egui::CollapsingHeader::new("Project metadata").show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(135.0)
+                .id_salt("craft-metadata")
+                .show(ui, |ui| {
+                    for (path, meta) in &self.detail.projects {
+                        ui.strong(&meta.name)
+                            .on_hover_text(path.display().to_string());
+                        for prompt in &meta.prompts {
+                            ui.label(format!("Prompt · {prompt}"));
+                        }
+                        if !meta.models.is_empty() {
+                            ui.label(format!("Models · {}", meta.models.join(", ")));
+                        }
+                        if !meta.seeds.is_empty() {
+                            ui.label(format!(
+                                "Seeds · {}",
+                                meta.seeds
+                                    .iter()
+                                    .map(u64::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ));
+                        }
+                        if !meta.steps.is_empty() {
+                            ui.label(format!(
+                                "Steps · {}",
+                                meta.steps
+                                    .iter()
+                                    .map(u32::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ));
+                        }
+                    }
+                });
+        });
     }
 }
 

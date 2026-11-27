@@ -1,0 +1,413 @@
+diff --git a/app-icons/ATTRIBUTION.md b/app-icons/ATTRIBUTION.md
+index 2073910..fd3f5e8 100644
+--- a/app-icons/ATTRIBUTION.md
++++ b/app-icons/ATTRIBUTION.md
+@@ -23,3 +23,4 @@ Unmodified launcher icons; filenames contain the app ID and SHA-256 hash.
+ | `app-icons/craft-anything-ddab399079b3a0a28a6584fb2ffd209bb0407896f20a8084551b5feb3060deb1.png` | Craft Anything app icon (engraved raven), 128 px                   | ArtCraft Team                                  | [`storytold/craft-anything`](https://github.com/storytold/craft-anything) `assets/app-icon/hicolor/128x128/apps/ai.storyteller.craft-anything.png`, copied unmodified             | **Not open source; not MIT or Apache-2.0.** Used on the terms of the ArtCraft brand assets (Craft Anything's [`assets/app-icon/LICENSE.txt`](https://github.com/storytold/craft-anything/blob/main/assets/app-icon/LICENSE.txt), [`docs/brand/LICENSE-brand.txt`](https://github.com/storytold/craft-launcher/blob/c6362817864df42d1fbfa105d3aaca9f728d434c/docs/brand/LICENSE-brand.txt)) |
+ | `app-icons/solidcraft-46e019499579b2f477228021dd91b187303921da5d4cd14f1002a10976cf0475.png`     | SolidCraft app icon (app icon), 128 px                             | Tangency Labs and the SolidCraft contributors  | [`tangency-labs/solidcraft`](https://github.com/tangency-labs/solidcraft) `assets/icons/app/linux/exports/hicolor/128x128/apps/io.tangencylabs.solidcraft.png`, copied unmodified | MIT OR Apache-2.0, [`LICENSE-MIT-SolidCraft.txt`](LICENSE-MIT-SolidCraft.txt), [`LICENSE-APACHE-SolidCraft.txt`](LICENSE-APACHE-SolidCraft.txt)                                                                                                                                                                                                                                            |
+ | `app-icons/mailcraft-dd0e62a27b0066ae5f461d5f829cfa143b49ca6a1b9dc9b47686818edd664bf7.png`      | MailCraft app icon (app icon), 128 px                              | UCS Care Group and the MailCraft contributors  | [`UCS-Care-Group/mailcraft`](https://github.com/UCS-Care-Group/mailcraft) `assets/app-icon/hicolor/128x128/apps/io.github.billsecond.mailcraft.png`, copied unmodified            | MIT OR Apache-2.0, [`LICENSE-MIT-MailCraft.txt`](LICENSE-MIT-MailCraft.txt), [`LICENSE-APACHE-MailCraft.txt`](LICENSE-APACHE-MailCraft.txt)                                                                                                                                                                                                                                                |
++| `app-icons/commitcraft-8fd5ffa40d1fdab0e778f4cf4c8ee577e44b1043defe4d81fd65479253005aa1.png` | CommitCraft Git branch icon, 128 px | CommitCraft contributors | [CommitCraft](https://github.com/srt8hellcat2-ui/commitcraft) `launcher/commitcraft.png` | Apache-2.0 ([license](LICENSE-APACHE-CommitCraft.txt)) |
+diff --git a/app-icons/LICENSE-APACHE-CommitCraft.txt b/app-icons/LICENSE-APACHE-CommitCraft.txt
+new file mode 100644
+index 0000000..d645695
+--- /dev/null
++++ b/app-icons/LICENSE-APACHE-CommitCraft.txt
+@@ -0,0 +1,202 @@
++
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff --git a/app-icons/commitcraft-8fd5ffa40d1fdab0e778f4cf4c8ee577e44b1043defe4d81fd65479253005aa1.png b/app-icons/commitcraft-8fd5ffa40d1fdab0e778f4cf4c8ee577e44b1043defe4d81fd65479253005aa1.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae08eab834ad250fe6e8ddd090027c0a199a63a5
+GIT binary patch
+literal 7402
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/catalog.toml b/catalog.toml
+index 8790b5e..3229bda 100644
+--- a/catalog.toml
++++ b/catalog.toml
+@@ -1044,3 +1044,39 @@ title = "Files"
+ [[apps.details.features]]
+ text = "A desktop app, a browser app, a CLI and an MCP server, all running the same commands."
+ title = "Desktop, web and agents"
++
++[[apps]]
++id = "commitcraft"
++name = "CommitCraft"
++binary = "commitcraft"
++mac_bundle_id = "io.github.srt8hellcat2-ui.commitcraft"
++mac_bundle_name = "CommitCraft"
++windows_msi_publisher = "CommitCraft"
++deb_package = "commitcraft"
++desktop_categories = ["Development", "RevisionControl", "Graphics"]
++startup_wm_class = "io.github.srt8hellcat2-ui.commitcraft"
++tagline = "Visual Git diffs for creative projects"
++kind = "community"
++publisher = "CommitCraft"
++msi_publisher = "CommitCraft"
++repo = "srt8hellcat2-ui/commitcraft"
++bundle = "io.github.srt8hellcat2-ui.commitcraft"
++site = "https://github.com/srt8hellcat2-ui/commitcraft"
++color = [167, 151, 255]
++ink_light = [80, 55, 157]
++ink_dark = [198, 188, 255]
++icon_url = "https://getartcraft.com/launcher-app-icons/commitcraft-8fd5ffa40d1fdab0e778f4cf4c8ee577e44b1043defe4d81fd65479253005aa1.png"
++icon_sha256 = "8fd5ffa40d1fdab0e778f4cf4c8ee577e44b1043defe4d81fd65479253005aa1"
++
++[apps.details]
++headline = "See what changed"
++about = "CommitCraft is an Apache-2.0 desktop Git client for creative projects. Compare image and video revisions, preview 3D assets, and see metadata from project.craft files alongside the commit."
++platforms = "macOS, Windows and Linux"
++
++[[apps.details.features]]
++title = "Visual comparisons"
++text = "Compare images and sampled video frames, and preview 3D files in history."
++
++[[apps.details.features]]
++title = "Creative project history"
++text = "Browse variations, inspect .craft metadata and restore a committed file."

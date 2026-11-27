@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CommitCraft
+Comment=Visual Git diffs for creative projects
+Exec=commitcraft
+Icon=io.github.srt8hellcat2-ui.commitcraft
+Terminal=false
+StartupWMClass=io.github.srt8hellcat2-ui.commitcraft
+Categories=Development;RevisionControl;Graphics;

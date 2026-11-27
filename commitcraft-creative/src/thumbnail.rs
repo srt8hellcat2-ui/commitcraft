@@ -1,4 +1,8 @@
-use std::{fs, io::Cursor, path::Path};
+use std::{
+    fs,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
 
 use directories::BaseDirs;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
@@ -25,13 +29,7 @@ pub fn generate_from_bytes(path: &Path, bytes: &[u8], max_dim: u32) -> Option<Im
     {
         return None;
     }
-    let cache = BaseDirs::new().map(|base| {
-        let data = base.data_local_dir().join("commitcraft").join("cache");
-        let mut key = Sha256::new();
-        key.update(format!("{format:?}:{max_dim}:"));
-        key.update(bytes);
-        data.join(format!("{:x}.png", key.finalize()))
-    });
+    let cache = cache_path(&format!("{format:?}"), max_dim, bytes);
     if let Some(cached) = cache.as_deref().and_then(|path| image::open(path).ok()) {
         return Some(cached);
     }
@@ -48,18 +46,33 @@ pub fn generate_from_bytes(path: &Path, bytes: &[u8], max_dim: u32) -> Option<Im
         image
     };
     let image = DynamicImage::ImageRgba8(image.into_rgba8());
-    if let Some(path) = cache {
-        if let Some(parent) = path.parent() {
-            if fs::create_dir_all(parent).is_ok() {
-                if let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) {
-                    if image.write_to(&mut temp, ImageFormat::Png).is_ok() {
-                        let _ = temp.persist(path);
-                    }
-                }
+    save_cached(cache.as_deref(), &image);
+    Some(image)
+}
+
+pub(crate) fn cache_path(kind: &str, size: u32, bytes: &[u8]) -> Option<PathBuf> {
+    let base = BaseDirs::new()?;
+    let mut key = Sha256::new();
+    key.update(format!("{kind}:{size}:"));
+    key.update(bytes);
+    Some(
+        base.data_local_dir()
+            .join("commitcraft")
+            .join("cache")
+            .join(format!("{:x}.png", key.finalize())),
+    )
+}
+
+pub(crate) fn save_cached(path: Option<&Path>, image: &Image) {
+    let Some(path) = path else { return };
+    let Some(parent) = path.parent() else { return };
+    if fs::create_dir_all(parent).is_ok() {
+        if let Ok(mut temp) = tempfile::NamedTempFile::new_in(parent) {
+            if image.write_to(&mut temp, ImageFormat::Png).is_ok() {
+                let _ = temp.persist(path);
             }
         }
     }
-    Some(image)
 }
 
 pub fn color_image(image: Image) -> egui::ColorImage {
@@ -68,6 +81,52 @@ pub fn color_image(image: Image) -> egui::ColorImage {
         [rgba.width() as usize, rgba.height() as usize],
         rgba.as_raw(),
     )
+}
+
+pub struct FilmFrame {
+    pub sha: String,
+    pub date: String,
+    pub thumbnail: Option<egui::TextureHandle>,
+}
+
+pub fn filmstrip(
+    ui: &mut egui::Ui,
+    frames: &[FilmFrame],
+    selected: Option<&str>,
+) -> Option<String> {
+    let mut next = None;
+    egui::ScrollArea::horizontal()
+        .id_salt("image-versions")
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for frame in frames {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(84.0, 72.0),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| {
+                            let active = selected == Some(&frame.sha);
+                            let button = match &frame.thumbnail {
+                                Some(texture) => egui::Button::image(
+                                    egui::Image::from_texture(texture)
+                                        .max_size(egui::vec2(64.0, 40.0)),
+                                ),
+                                None => egui::Button::new("No preview"),
+                            };
+                            if ui
+                                .add(button.min_size(egui::vec2(70.0, 48.0)).selected(active))
+                                .on_hover_text(&frame.sha)
+                                .clicked()
+                                && !active
+                            {
+                                next = Some(frame.sha.clone());
+                            }
+                            ui.label(egui::RichText::new(&frame.date).small());
+                        },
+                    );
+                }
+            });
+        });
+    next
 }
 
 #[cfg(test)]

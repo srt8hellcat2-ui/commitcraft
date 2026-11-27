@@ -1,0 +1,153 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            artifact: macos-arm64
+            arch: aarch64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            artifact: macos-x64
+            arch: x86_64
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            artifact: windows-x64
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            artifact: linux-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read release version
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "Expected a version tag such as v0.3.0 or v0.3.0-alpha"
+            exit 1
+          fi
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Set up Rust
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add "$RUST_TARGET"
+      - name: Install Linux media and packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev dpkg-dev desktop-file-utils
+      - name: Install macOS media and packaging dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg dylibbundler pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix ffmpeg)/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
+      - name: Install Windows media and packaging dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vcpkg = $env:VCPKG_INSTALLATION_ROOT
+          & "$vcpkg/vcpkg.exe" install "ffmpeg[avcodec,avformat,swscale]:x64-windows"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "VCPKG_ROOT=$vcpkg" >> $env:GITHUB_ENV
+          "LIBCLANG_PATH=$env:ProgramFiles/LLVM/bin" >> $env:GITHUB_ENV
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test release features
+        if: runner.os == 'Linux'
+        run: cargo test --locked --workspace --features video,3d
+      - name: Build release binary
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: cargo build --locked --release --features video,3d -p commitcraft-app --target "$RUST_TARGET"
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: bash packaging/linux.sh "$RELEASE_VERSION" target/x86_64-unknown-linux-gnu/release/commitcraft-app
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOS_DEVELOPER_ID: ${{ secrets.MACOS_DEVELOPER_ID || vars.MACOS_DEVELOPER_ID }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          RUST_TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [[ -n "$MACOS_DEVELOPER_ID" && -n "$MACOS_CERTIFICATE_P12" ]]; then
+            keychain="$RUNNER_TEMP/commitcraft-signing.keychain-db"
+            password=$(openssl rand -hex 24)
+            echo "::add-mask::$password"
+            trap 'security delete-keychain "$keychain"; rm -f "$RUNNER_TEMP/commitcraft.p12"' EXIT
+            printf '%s' "$MACOS_CERTIFICATE_P12" | base64 -D > "$RUNNER_TEMP/commitcraft.p12"
+            security create-keychain -p "$password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            security import "$RUNNER_TEMP/commitcraft.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain"
+            security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          fi
+          bash packaging/macos.sh "$RELEASE_VERSION" "$ARCH" "target/$RUST_TARGET/release/commitcraft-app"
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist, installer-stage | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/commitcraft-app.exe installer-stage/commitcraft.exe
+          Copy-Item "$env:VCPKG_ROOT/installed/x64-windows/bin/*.dll" installer-stage/
+          Copy-Item "$env:VCPKG_ROOT/installed/x64-windows/share/ffmpeg/copyright" installer-stage/FFmpeg-LICENSE.txt
+          Copy-Item LICENSE installer-stage/LICENSE.txt
+          $numericVersion = $env:RELEASE_VERSION.Split('-')[0]
+          $stage = (Resolve-Path installer-stage).Path
+          & "$env:USERPROFILE/.dotnet/tools/wix.exe" build -arch x64 -d "Stage=$stage" -d "Version=$numericVersion" -o "dist/commitcraft-$env:RELEASE_VERSION-x86_64.msi" packaging/windows.wxs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate and verify checksums
+        working-directory: dist
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.msi *.AppImage *.deb)
+          test "${#files[@]}" -eq 5
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            flags=()
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes "${flags[@]}" --repo "$GITHUB_REPOSITORY"
+          fi

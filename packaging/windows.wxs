@@ -1,0 +1,18 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="CommitCraft" Manufacturer="CommitCraft" Version="$(var.Version)"
+           UpgradeCode="{C69CFAAF-BF74-41C2-9A54-55D8D6379262}">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of CommitCraft is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CommitCraft" />
+    </StandardDirectory>
+    <Feature Id="Main" Title="CommitCraft" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+    </Feature>
+  </Package>
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.Stage)\**" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

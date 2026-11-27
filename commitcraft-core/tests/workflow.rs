@@ -127,5 +127,8 @@ fn reads_and_syncs_with_a_local_bare_remote() {
                 panic!("Expected a text diff");
             };
             assert_eq!(hunks[0].lines, [(LineKind::Insert, "Reviewed\n".into())]);
+            git.restore_version(&history[2].sha, file).await.unwrap();
+            assert_eq!(fs::read(work.join(file)).unwrap(), [1, 2, 3]);
+            assert_eq!(Repo::open(&work).unwrap().status().unwrap().staged, [file]);
         });
 }

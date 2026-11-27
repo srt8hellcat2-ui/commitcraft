@@ -10,7 +10,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 anyhow = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "process", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "process", "sync", "io-util", "macros", "fs", "time"] }
 egui = "0.34"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "exr", "qoi"] }
 tempfile = "3"
