@@ -1,0 +1,16 @@
+[workspace]
+members = ["commitcraft-core", "commitcraft-creative", "commitcraft-app"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "process", "sync"] }
+egui = "0.34"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "exr", "qoi"] }
+tempfile = "3"
